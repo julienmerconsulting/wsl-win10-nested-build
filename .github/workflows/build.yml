@@ -1,0 +1,47 @@
+name: build-wsl-win10-nested
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "microsoft/WSL ref to build"
+        default: "refs/pull/41914/head"
+
+jobs:
+  build:
+    # windows-2022 keeps Visual Studio 2022; windows-2025 moved to Visual Studio 2026 in June 2026.
+    runs-on: windows-2022
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/WSL
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Show the Visual Studio on the runner
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -all -products * -format text
+
+      - name: Add the components listed in .vsconfig
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -products * -version "[17.0,18.0)" -property installationPath
+          $p = Start-Process "$installer\vs_installer.exe" -Wait -PassThru -ArgumentList @(
+            "modify", "--installPath", "`"$vs`"", "--config", "`"$PWD\.vsconfig`"",
+            "--quiet", "--norestart", "--nocache")
+          if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+
+      - name: Configure
+        run: cmake . -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build . --config Release -- /m
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-msi
+          path: bin/x64/Release/wsl.msi
+          if-no-files-found: error
