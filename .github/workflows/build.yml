@@ -29,10 +29,40 @@ jobs:
         run: |
           $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
           $vs = & "$installer\vswhere.exe" -latest -products * -version "[17.0,18.0)" -property installationPath
-          $p = Start-Process "$installer\vs_installer.exe" -Wait -PassThru -ArgumentList @(
+          $logs = Join-Path $env:GITHUB_WORKSPACE "vs-installer-logs"
+          New-Item -ItemType Directory -Force $logs | Out-Null
+          "installPath: $vs"
+          "TEMP: $env:TEMP"
+          $p = Start-Process "$installer\vs_installer.exe" -PassThru -ArgumentList @(
             "modify", "--installPath", "`"$vs`"", "--config", "`"$PWD\.vsconfig`"",
             "--quiet", "--norestart", "--nocache")
+          try {
+            while (-not $p.HasExited) {
+              Start-Sleep -Seconds 30
+              $log = Get-ChildItem $env:TEMP -Filter "dd_*.log" -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | Select-Object -Last 1
+              if ($log) {
+                "---- $(Get-Date -Format HH:mm:ss) $($log.Name)"
+                Get-Content $log.FullName -Tail 5
+              } else {
+                "---- $(Get-Date -Format HH:mm:ss) no dd_*.log yet"
+              }
+            }
+            $p.WaitForExit()
+            "vs_installer exit code: $($p.ExitCode)"
+          }
+          finally {
+            Copy-Item (Join-Path $env:TEMP "dd_*.log") $logs -ErrorAction SilentlyContinue
+          }
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+
+      - name: Visual Studio installer logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vs-installer-logs
+          path: vs-installer-logs
+          if-no-files-found: warn
 
       - name: Configure
         run: cmake . -G "Visual Studio 17 2022" -A x64 -DCMAKE_BUILD_TYPE=Release
