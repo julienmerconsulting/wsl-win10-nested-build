@@ -39,13 +39,14 @@ jobs:
           try {
             while (-not $p.HasExited) {
               Start-Sleep -Seconds 30
-              $log = Get-ChildItem $env:TEMP -Filter "dd_*.log" -ErrorAction SilentlyContinue |
-                Sort-Object LastWriteTime | Select-Object -Last 1
-              if ($log) {
-                "---- $(Get-Date -Format HH:mm:ss) $($log.Name)"
-                Get-Content $log.FullName -Tail 5
-              } else {
-                "---- $(Get-Date -Format HH:mm:ss) no dd_*.log yet"
+              # Directory timestamps of files still open for writing lag behind, so pick by name and read the content.
+              $all = @(Get-ChildItem $env:TEMP -Filter "dd_*.log" -ErrorAction SilentlyContinue)
+              $main = $all | Where-Object { $_.Name -match '^dd_setup_\d+\.log$' } | Sort-Object Name | Select-Object -Last 1
+              $newest = $all | Sort-Object Name | Select-Object -Last 1
+              "---- $(Get-Date -Format HH:mm:ss) $($all.Count) dd_*.log"
+              foreach ($path in @($main.FullName, $newest.FullName) | Where-Object { $_ } | Select-Object -Unique) {
+                "  > $(Split-Path $path -Leaf)"
+                Get-Content $path -Tail 3 -ErrorAction SilentlyContinue
               }
             }
             $p.WaitForExit()
