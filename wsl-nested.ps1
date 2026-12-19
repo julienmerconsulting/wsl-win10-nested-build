@@ -7,6 +7,7 @@ USAGE
   .\wsl-nested.ps1
   .\wsl-nested.ps1 -Mode Status
   .\wsl-nested.ps1 -Mode Download
+  .\wsl-nested.ps1 -Mode DownloadNested
   .\wsl-nested.ps1 -Mode Install -DryRun
   .\wsl-nested.ps1 -Mode Install
   .\wsl-nested.ps1 -Mode Uninstall
@@ -15,6 +16,10 @@ USAGE
 FILES EXPECTED IN -Work (defaults to the script's folder)
   wsl-official.msi : Microsoft installer of the currently installed version
   wsl-nested.msi   : the modified build
+
+  -Mode Download fetches the first one from Microsoft's releases.
+  -Mode DownloadNested fetches the second one from this project's release
+  named by -NestedTag and checks its SHA256. You can also build it yourself.
 
 SAFETY
   - Explicit confirmation for every operation that changes something.
@@ -37,8 +42,11 @@ LIMITS
 
 [CmdletBinding()]
 param(
-    [ValidateSet("Menu", "Status", "Download", "Install", "Uninstall", "TestKvm")]
+    [ValidateSet("Menu", "Status", "Download", "DownloadNested", "Install", "Uninstall", "TestKvm")]
     [string]$Mode = "Menu",
+
+    [ValidatePattern('^[A-Za-z0-9._-]+$')]
+    [string]$NestedTag = "wsl-3.0.5.107-c29618c0",
 
     [string]$Work = $PSScriptRoot,
 
@@ -66,6 +74,12 @@ $stateFile = Join-Path $Work "state.json"
 $rollbackMsi = Join-Path $Work "rollback-official.msi"
 $wslExe = Join-Path $env:SystemRoot "System32\wsl.exe"
 $msiExe = Join-Path $env:SystemRoot "System32\msiexec.exe"
+
+# Releases of the modified build, and the SHA256 of the wsl.msi each one carries.
+$nestedRepo = "julienmerconsulting/wsl-win10-nested-build"
+$knownNested = @{
+    "wsl-3.0.5.107-c29618c0" = "F1495F2E668285EDFC9D5FC7DB5C62A4116549DCCB148F2D14430C13639666EF"
+}
 
 $script:LogFile = $null
 $script:RestartRequired = $false
@@ -619,6 +633,83 @@ function Download-Official {
     }
 }
 
+function Download-Nested {
+    $uri = "https://github.com/$nestedRepo/releases/download/$NestedTag/wsl.msi"
+
+    if ($DryRun) {
+        Say "DRY RUN: download the modified build of release $NestedTag and check its SHA256." "WARN"
+        Say $uri "STEP"
+        return
+    }
+
+    With-Lock {
+        $state = Read-State
+        if ($state -and $state.Phase -ne "Restored") {
+            throw "A session already exists ($($state.Phase)). Its build is never replaced."
+        }
+        if (Test-Path -LiteralPath $modified) {
+            throw "wsl-nested.msi already exists in $Work. Move it away or use a fresh -Work folder."
+        }
+
+        # An explicit -NestedSha256 wins; otherwise the hash recorded for this release.
+        $expected = $NestedSha256
+        if (-not $expected -and $knownNested.ContainsKey($NestedTag)) {
+            $expected = $knownNested[$NestedTag]
+        }
+        if (-not $expected) {
+            throw "No SHA256 is recorded for release $NestedTag. Pass -NestedSha256 from a trusted source."
+        }
+        $expected = $expected.ToUpperInvariant()
+
+        $sizeText = "unknown size"
+        $oldTlsHead = [Net.ServicePointManager]::SecurityProtocol
+        try {
+            [Net.ServicePointManager]::SecurityProtocol =
+                $oldTlsHead -bor [Net.SecurityProtocolType]::Tls12
+            $head = Invoke-WebRequest -Uri $uri -Method Head -UseBasicParsing
+            $length = @($head.Headers["Content-Length"])[0]
+            if ($length) { $sizeText = "{0:N1} MB" -f ([double]$length / 1MB) }
+        }
+        catch { }
+        finally {
+            [Net.ServicePointManager]::SecurityProtocol = $oldTlsHead
+        }
+
+        if (-not (Confirm-Action "Download the unsigned wsl.msi ($sizeText) of release $NestedTag from GitHub?" "DOWNLOAD")) {
+            return
+        }
+
+        Start-Log
+        $temp = Join-Path $Work "download-$([guid]::NewGuid().ToString('N')).msi"
+        $oldTls = [Net.ServicePointManager]::SecurityProtocol
+
+        try {
+            [Net.ServicePointManager]::SecurityProtocol =
+                $oldTls -bor [Net.SecurityProtocolType]::Tls12
+
+            Invoke-WebRequest -Uri $uri -OutFile $temp -UseBasicParsing
+
+            $actual = Hash $temp
+            if ($actual -ne $expected) {
+                throw "SHA256 mismatch. Expected $expected, got $actual. The file was discarded."
+            }
+
+            $info = Read-Msi $temp
+            Move-Item -LiteralPath $temp -Destination $modified
+            Say "Build verified: $modified" "OK"
+            Say "Version: $($info.Version)   ProductCode: $($info.Code)"
+            Say "SHA256: $actual"
+        }
+        finally {
+            [Net.ServicePointManager]::SecurityProtocol = $oldTls
+            if (Test-Path -LiteralPath $temp) {
+                Remove-Item -LiteralPath $temp -Force
+            }
+            $script:LogFile = $null
+        }
+    }
+}
+
 function Install-Nested {
     Banner "Installing the modified build"
 
@@ -896,6 +987,7 @@ function Invoke-Mode([string]$Selected) {
     switch ($Selected) {
         "Status"    { Show-Status }
         "Download"  { Download-Official }
+        "DownloadNested" { Download-Nested }
         "Install"   { Install-Nested }
         "Uninstall" { Uninstall-Nested }
         "TestKvm"   { Test-Kvm }
@@ -925,6 +1017,7 @@ while ($true) {
     Write-Host "    5   Simulate going back to official"
     Write-Host "    6   Restore / recover           confirmation required" -ForegroundColor Green
     Write-Host "    7   Test KVM in $Distro"
+    Write-Host "    8   Download the modified build  release $NestedTag"
     Write-Host "    Q   Quit"
     Write-Host ""
 
@@ -943,6 +1036,7 @@ while ($true) {
             "5" { $DryRun = $true; Uninstall-Nested }
             "6" { Uninstall-Nested }
             "7" { Test-Kvm }
+            "8" { Download-Nested }
             default { Say "Unknown choice." "WARN" }
         }
     }
