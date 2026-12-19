@@ -26,7 +26,7 @@ FILES (next to the script)
 param(
     [switch]$Test,
     [string]$NestedMsi = "",
-    [string]$NestedCode = "{6AD5F7CB-81C0-4D8D-984B-EDE5A6752DD6}",
+    [string]$NestedCode = "{F5F77383-146E-4A93-9D27-088E61CAE7F2}",
     [string]$Distro = "Ubuntu-22.04"
 )
 
