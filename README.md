@@ -6,6 +6,16 @@
 [![Upstream PR](https://img.shields.io/badge/upstream-WSL%20%2341914-0969da)](https://github.com/microsoft/WSL/pull/41914)
 [![Hardware validation](https://img.shields.io/badge/Windows%2010%20Home%2022H2-KVM%20verified-16833e)](https://github.com/microsoft/WSL/pull/41914#issuecomment-6354537510)
 
+> 🇫🇷 **En français.** Cette page est en anglais, mais l'outil s'utilise sans la lire. Clonez le dépôt et ouvrez le menu : il propose chaque étape et demande une confirmation avant tout changement.
+>
+> ```powershell
+> git clone https://github.com/julienmerconsulting/wsl-win10-nested-build.git
+> cd wsl-win10-nested-build
+> .\wsl-nested.ps1
+> ```
+>
+> Dans l'ordre : `8` télécharge la build, `2` télécharge l'installateur officiel de secours, `3` simule l'installation, `4` installe, `7` teste KVM. Les messages du script sont en anglais. La build est expérimentale et non signée : lisez l'avertissement ci-dessous avant d'installer.
+
 Run a hardware-accelerated QEMU guest inside WSL 2 on a compatible Windows 10 x64 host. This repository builds the WSL engine from a selected upstream revision, provides a way back to the original Microsoft MSI and checks whether Linux can create a KVM virtual machine and a virtual CPU.
 
 ```mermaid
