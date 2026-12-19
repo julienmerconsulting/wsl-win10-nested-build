@@ -169,6 +169,8 @@ Type `TEST` to run the probe. **If it already passes, you can keep your current 
 
 ## Build the MSI
 
+Building is optional. The MSI of the December revision is attached to the [`wsl-3.0.5.107-c29618c0` release](https://github.com/julienmerconsulting/wsl-win10-nested-build/releases/tag/wsl-3.0.5.107-c29618c0), and the manager can [download and verify it](#1-prepare-both-installers). Build it yourself to audit the chain or to try another revision.
+
 1. Open [Actions → build-wsl-win10-nested](https://github.com/julienmerconsulting/wsl-win10-nested-build/actions/workflows/build.yml). To [dispatch the workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow), use a repository where you have write access. You can run it in your own fork with Actions enabled.
 2. Select **Run workflow**. The branch selector chooses this repository's workflow. The **microsoft/WSL ref to build** field chooses the upstream source.
 3. Keep `refs/pull/41914/head` to build the latest PR revision, or supply one of the two tested source revisions: `c29618c0c81d8d69759fc2bf38727b77f58224d0` (December) or `498cdb33017366e85218f88efc9cf9fc0564adaa` (October). Record the resolved commit in the checkout log.
@@ -196,7 +198,18 @@ Run `.\wsl-nested.ps1 -Work $work` to open the menu. The `Install` and `Uninstal
 
 ### 1. Prepare both installers
 
-In PowerShell, select the extracted MSI and inspect its SHA-256. The GitHub archive digest covers the ZIP. `-NestedSha256` expects the hash of the **extracted MSI**. Compare it with a value from a trusted source.
+The manager can fetch both installers. `DownloadNested` downloads `wsl.msi` from the release named by `-NestedTag`, compares its SHA-256 with the value recorded in the script and saves it as `wsl-nested.msi`. `Download` fetches the matching official installer from Microsoft.
+
+```powershell
+$work = Join-Path $env:LOCALAPPDATA 'WslNested'
+.\wsl-nested.ps1 -Mode DownloadNested -Work $work
+.\wsl-nested.ps1 -Mode Download -Work $work
+.\wsl-nested.ps1 -Mode Install -Work $work -DryRun
+```
+
+Type `DOWNLOAD` for each download. `DownloadNested` refuses to run when `wsl-nested.msi` already exists in the work directory or when a session is active. For a release other than the default one, pass its tag with `-NestedTag` and its hash with `-NestedSha256`.
+
+**With your own build**, copy the extracted MSI instead of running `DownloadNested`. Inspect its SHA-256 first. The GitHub archive digest covers the ZIP. `-NestedSha256` expects the hash of the **extracted MSI**. Compare it with a value from a trusted source.
 
 ```powershell
 $work = Join-Path $env:LOCALAPPDATA 'WslNested'
@@ -314,7 +327,7 @@ Keep the files private and together. **Base64 is reversible.** Redact personal p
 
 [`check-wsl-nested.ps1`](check-wsl-nested.ps1) is an optional interactive check. It compares the installed package's ProductCode with the expected one. A mismatch alone cannot identify the updater or establish whether KVM still works. The checker neither blocks updates nor registers a scheduled task. Run it from a writable directory. By default it looks for `wsl-nested.msi` next to the script. Use `-NestedMsi` to point to a different file.
 
-Its default ProductCode belongs to the **October MSI**. With any other build, including the December one, pass its own ProductCode. Otherwise the checker reports the custom build as a replacement. For a build installed through the manager, use the saved identity. The example verifies the local file against its recorded hash before prompting.
+Its default ProductCode belongs to the **MSI of the `wsl-3.0.5.107-c29618c0` release**. With any other build, pass its own ProductCode. Otherwise the checker reports the custom build as a replacement. For a build installed through the manager, use the saved identity. The example verifies the local file against its recorded hash before prompting.
 
 ```powershell
 $work = Join-Path $env:LOCALAPPDATA 'WslNested'
